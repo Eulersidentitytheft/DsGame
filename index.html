@@ -59,7 +59,7 @@
   <div id="left">Zombies kvar: 0</div>
   <div style="margin-top:8px">❤️ Liv</div><div class="bar" id="hpBar"><div></div></div>
   <div>🧟 Zombiekraft</div><div class="bar" id="enBar"><div></div></div>
-  <div id="wallsTxt">🧱 Murar: 0 / 6</div>
+  <div id="wallsTxt">🧱 Murar: 0 / 10</div>
   <div id="formTxt">Form: Människa ⚔️</div>
 </div>
 <div id="bossBox">JÄTTEZOMBIEN<div class="bar"><div></div></div></div>
@@ -460,6 +460,8 @@ function clampPos(p) {
 }
 
 // ---------- Walls ----------
+const WALL_HP = 200;   // health per wall (zombies chew through it)
+const MAX_WALLS = 10;  // walls standing at once; building one more removes the oldest
 function buildWall() {
   if (player.isZombie) { showMsg('Zombies kan inte bygga! Tryck ' + KQ + '.', 1.5); return; }
   if (player.buildCd > 0) return;
@@ -473,8 +475,8 @@ function buildWall() {
   const lineMat = lambert(0x6b4a33);
   [-0.4, 0.35].forEach(y => { const l = box(3.22, 0.06, 0.52, lineMat); l.position.y = y; l.castShadow = false; m.add(l); });
   scene.add(m);
-  walls.push({ m, mat, x, z, c: Math.cos(player.face), s: Math.sin(player.face), hw: 1.6, hd: 0.25, hp: 100, rise: 0 });
-  if (walls.length > 6) removeWall(walls[0]);
+  walls.push({ m, mat, x, z, c: Math.cos(player.face), s: Math.sin(player.face), hw: 1.6, hd: 0.25, hp: WALL_HP, rise: 0 });
+  if (walls.length > MAX_WALLS) removeWall(walls[0]);
   beep(140, 0.12, 'square', 0.06);
 }
 function removeWall(w) {
@@ -483,7 +485,7 @@ function removeWall(w) {
 }
 function damageWall(w, n) {
   w.hp -= n;
-  const k = Math.max(0, w.hp / 100);
+  const k = Math.max(0, w.hp / WALL_HP);
   w.mat.color.setRGB(0.6 * k + 0.2, 0.42 * k + 0.12, 0.29 * k + 0.08).convertSRGBToLinear();
   if (w.hp <= 0) { removeWall(w); beep(90, 0.2, 'square', 0.06); }
 }
@@ -1022,7 +1024,7 @@ function updateHud(dt) {
   $('left').textContent = level < 4 ? 'Zombies kvar: ' + (alive + toSpawn) : '';
   $('hpBar').firstElementChild.style.width = Math.max(0, player.hp) + '%';
   $('enBar').firstElementChild.style.width = player.energy + '%';
-  $('wallsTxt').textContent = '🧱 Murar: ' + walls.length + ' / 6';
+  $('wallsTxt').textContent = '🧱 Murar: ' + walls.length + ' / ' + MAX_WALLS;
   $('formTxt').textContent = player.isZombie ? 'Form: Zombie 🧟' : 'Form: Människa ⚔️';
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').innerHTML = ''; }
   if (sayTimer > 0) { sayTimer -= dt; if (sayTimer <= 0) $('say').textContent = ''; }
