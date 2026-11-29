@@ -135,6 +135,7 @@
 (() => {
 const $ = id => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const touchMode = /[?&]touch\b/.test(location.search) || matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touchMode);
 const KQ = touchMode ? '🧟-knappen' : 'Q';
@@ -301,7 +302,7 @@ const blade = box(0.11, 0.04, 1.15, new THREE.MeshLambertMaterial({ color: 0xddd
 sword.add(handle, guard, blade); sword.position.y = -0.75; P.armR.add(sword);
 
 const player = {
-  pos: P.g.position, yaw: Math.PI, vy: 0, hp: 100, energy: 100, isZombie: false,
+  pos: P.g.position, yaw: Math.PI, face: Math.PI, vy: 0, hp: 100, energy: 100, isZombie: false,
   swingT: -1, swingHit: false, attackCd: 0, buildCd: 0, walkPhase: 0, lastHurt: -10
 };
 let camPitch = 0.35;
@@ -406,16 +407,16 @@ function buildWall() {
   if (player.isZombie) { showMsg('Zombies kan inte bygga! Tryck ' + KQ + '.', 1.5); return; }
   if (player.buildCd > 0) return;
   player.buildCd = 0.5;
-  const f = { x: Math.sin(player.yaw), z: Math.cos(player.yaw) };
+  const f = { x: Math.sin(player.face), z: Math.cos(player.face) };
   const mat = lambert(0x9a6b4a);
   const m = box(3.2, 2.2, 0.5, mat);
   const x = player.pos.x + f.x * 2.3, z = player.pos.z + f.z * 2.3;
-  m.position.set(x, 1.1, z); m.rotation.y = player.yaw; m.scale.y = 0.01;
+  m.position.set(x, 1.1, z); m.rotation.y = player.face; m.scale.y = 0.01;
   // brick lines
   const lineMat = lambert(0x6b4a33);
   [-0.4, 0.35].forEach(y => { const l = box(3.22, 0.06, 0.52, lineMat); l.position.y = y; l.castShadow = false; m.add(l); });
   scene.add(m);
-  walls.push({ m, mat, x, z, c: Math.cos(player.yaw), s: Math.sin(player.yaw), hw: 1.6, hd: 0.25, hp: 100, rise: 0 });
+  walls.push({ m, mat, x, z, c: Math.cos(player.face), s: Math.sin(player.face), hw: 1.6, hd: 0.25, hp: 100, rise: 0 });
   if (walls.length > 6) removeWall(walls[0]);
   beep(140, 0.12, 'square', 0.06);
 }
@@ -602,7 +603,7 @@ function enterCave() {
   inCave = true; setEnv(true);
   zombies.forEach(z => scene.remove(z.c.g)); zombies = [];
   while (walls.length) removeWall(walls[0]);
-  player.pos.set(CAVE.x, 0, CAVE.z + 14); player.yaw = Math.PI;
+  player.pos.set(CAVE.x, 0, CAVE.z + 14); player.yaw = player.face = Math.PI;
   boss.pos.set(CAVE.x, 0, CAVE.z - 6); boss.state = 'intro'; fightDelay = 3.5; minionTimer = 10;
   setForm(false); player.energy = 100;
   $('bossBox').style.display = 'block';
@@ -616,12 +617,23 @@ function enterCave() {
 function attack() {
   if (player.isZombie) { showMsg('Zombies har inget svärd! Tryck ' + KQ + '.', 1.5); return; }
   if (player.swingT < 0 && player.attackCd <= 0) {
+    if (touchMode) {
+      // auto-aim: turn toward the nearest enemy in reach
+      let best = null, bd = 4.5;
+      for (const z of zombies) {
+        if (z.dead) continue;
+        const d = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z);
+        if (d < bd) { bd = d; best = z.pos; }
+      }
+      if (boss && !boss.dead && Math.hypot(boss.pos.x - player.pos.x, boss.pos.z - player.pos.z) < 5.5) best = boss.pos;
+      if (best) player.face = Math.atan2(best.x - player.pos.x, best.z - player.pos.z);
+    }
     player.swingT = 0; player.swingHit = false; player.attackCd = 0.42;
     beep(700, 0.1, 'triangle', 0.04);
   }
 }
 function doHit() {
-  const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw), p = player.pos;
+  const fx = Math.sin(player.face), fz = Math.cos(player.face), p = player.pos;
   for (const z of zombies) {
     if (z.dead) continue;
     const dx = z.pos.x - p.x, dz = z.pos.z - p.z, d = Math.hypot(dx, dz) || 0.001;
@@ -715,7 +727,7 @@ function clearAll() {
 function startLevel(n) {
   level = n; clearAll();
   inCave = false; setEnv(false);
-  player.pos.set(0, 0, 15); player.yaw = Math.PI; player.vy = 0; camPitch = 0.35;
+  player.pos.set(0, 0, 15); player.yaw = player.face = Math.PI; player.vy = 0; camPitch = 0.35;
   player.hp = 100; player.energy = 100; setForm(false);
   levelDoneTimer = -1; levelHintTimer = 7;
   caveEnt.visible = n === 4;
@@ -858,7 +870,16 @@ function update(dt) {
     if (d < 0.95 && d > 1e-4) { p.x = z.pos.x + dx / d * 0.95; p.z = z.pos.z + dz / d * 0.95; }
   }
   clampPos(p);
-  P.g.rotation.y = player.yaw;
+  if (touchMode) {
+    // character turns to where it walks, camera slowly swings in behind it
+    if (moving) {
+      const target = Math.atan2(ix, iz);
+      player.face += Math.max(-dt * 12, Math.min(dt * 12, angDiff(target, player.face)));
+      const diff = angDiff(target, player.yaw);
+      if (look.id === null && Math.abs(diff) < 2.0) player.yaw += diff * Math.min(1, dt * 1.8);
+    }
+  } else player.face = player.yaw;
+  P.g.rotation.y = player.face;
   animChar(P, moving, player.walkPhase, player.isZombie);
 
   // sword swing
