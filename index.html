@@ -60,7 +60,7 @@
   <div style="margin-top:8px">❤️ Liv</div><div class="bar" id="hpBar"><div></div></div>
   <div>🧟 Zombiekraft</div><div class="bar" id="enBar"><div></div></div>
   <div id="wallsTxt">🧱 Murar: 0 / 6</div>
-  <div id="formTxt">Form: Människa 🪓</div>
+  <div id="formTxt">Form: Människa ⚔️</div>
 </div>
 <div id="bossBox">JÄTTEZOMBIEN<div class="bar"><div></div></div></div>
 <div id="msg"></div>
@@ -70,7 +70,7 @@
 <div id="fade"></div>
 <div id="touchUI">
   <div id="joyBase"><div id="joyKnob"></div></div>
-  <button data-act="attack" id="tAttack">🪓</button>
+  <button data-act="attack" id="tAttack">⚔️</button>
   <button data-act="jump" id="tJump">⬆️</button>
   <button data-act="wall" id="tWall">🧱</button>
   <button data-act="zombie" id="tZombie">🧟</button>
@@ -85,13 +85,13 @@
   <div class="keys touchonly">
     🕹️ Vänster tumme: gå<br>
     👆 Dra med höger tumme: titta runt<br>
-    🪓 yxa &nbsp; 🧱 bygg mur &nbsp; 🧟 bli zombie / människa<br>
+    ⚔️ svärd &nbsp; 🧱 bygg mur &nbsp; 🧟 bli zombie / människa<br>
     ⬆️ hoppa &nbsp; 🎤 prata med bossen (bana 4) &nbsp; ⏸ paus
   </div>
   <div class="keys pc">
     <kbd>W A S D</kbd> gå &nbsp; <kbd>Shift</kbd> spring &nbsp; <kbd>Mellanslag</kbd> hoppa<br>
     <kbd>Musen</kbd> titta runt<br>
-    <kbd>Vänsterklick</kbd> yxa 🪓<br>
+    <kbd>Vänsterklick</kbd> svärd ⚔️<br>
     <kbd>Högerklick</kbd> eller <kbd>E</kbd> bygg mur 🧱<br>
     <kbd>Q</kbd> bli zombie / människa 🧟<br>
     <kbd>T</kbd> prata med bossen 🎤 (bana 4)<br>
@@ -117,7 +117,7 @@
 
 <div id="win" class="overlay">
   <h1>🏆 Du klarade spelet! 🏆</h1>
-  <p>Du lurade jättezombien in i grottan och besegrade honom med din yxa! 😎🪓</p>
+  <p>Du lurade jättezombien in i grottan och besegrade honom med ditt svärd! 😎⚔️</p>
   <button id="againBtn">🔄 Spela igen</button>
 </div>
 
@@ -133,6 +133,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (() => {
@@ -154,8 +156,8 @@ const col = c => new THREE.Color(c).convertSRGBToLinear();
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x7d8fa8); // clear color is not encoded, so no conversion
-scene.fog = new THREE.Fog(col(0x7d8fa8), 35, 120);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 400);
+scene.fog = new THREE.Fog(0x7d8fa8, 35, 120); // fog is mixed after color encoding, so use the raw color like the sky
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 130); // fog is solid at 120, so nothing further needs drawing
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -258,7 +260,7 @@ scene.add(cave);
 
 function setEnv(inside) {
   const c = inside ? 0x050506 : 0x7d8fa8;
-  scene.background.setHex(c); scene.fog.color.copy(col(c));
+  scene.background.setHex(c); scene.fog.color.setHex(c);
   scene.fog.near = inside ? 8 : 35; scene.fog.far = inside ? 48 : 120;
   sun.intensity = inside ? 0 : 1.0; hemi.intensity = inside ? 0.35 : 0.8;
   playerLight.intensity = inside ? 1.3 : 0;
@@ -266,18 +268,44 @@ function setEnv(inside) {
 
 // ---------- Characters (3D models by Quaternius, CC0) ----------
 const MODEL_FILES = { hero: 'Characters_Shaun', zBasic: 'Zombie_Basic', zArm: 'Zombie_Arm', boss: 'Zombie_Chubby', zRib: 'Zombie_Ribcage' };
-const HERO_HIDE = ['Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'Spear', 'WoodenBat_Barbed', 'WoodenBat_Saw'];
+// Shaun's built-in weapons are all hidden; he gets the sword from "Medieval Weapons" (Quaternius, CC0) instead
+const HERO_HIDE = ['Axe', 'Guitar', 'Knife', 'Pistol', 'Rifle', 'Shotgun', 'SMG', 'Spear', 'WoodenBat_Barbed', 'WoodenBat_Saw'];
 const tpl = {};
+let swordTpl = null;
 function loadModels(done, fail) {
-  const L = new THREE.GLTFLoader(), names = Object.keys(MODEL_FILES);
+  const L = new THREE.GLTFLoader(), names = Object.keys(MODEL_FILES), total = names.length + 1;
   let n = 0, failed = false;
+  const onFail = e => { if (!failed) { failed = true; fail(e); } };
+  const loaded = () => {
+    $('loadTxt').textContent = 'Laddar figurer... ' + (++n) + ' / ' + total;
+    if (n === total) done();
+  };
   names.forEach(k => L.load('models/' + MODEL_FILES[k] + '.gltf', gl => {
     gl.scene.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(gl.scene);
     tpl[k] = { scene: gl.scene, anims: gl.animations, h: b.max.y - b.min.y };
-    $('loadTxt').textContent = 'Laddar figurer... ' + (++n) + ' / ' + names.length;
-    if (n === names.length) done();
-  }, undefined, e => { if (!failed) { failed = true; fail(e); } }));
+    loaded();
+  }, undefined, onFail));
+  new THREE.MTLLoader().setPath('models/').load('Sword.mtl', m => {
+    m.preload();
+    new THREE.OBJLoader().setMaterials(m).setPath('models/').load('Sword.obj', o => {
+      o.traverse(c => { if (c.isMesh) c.castShadow = true; });
+      swordTpl = o; loaded();
+    }, undefined, onFail);
+  }, undefined, onFail);
+}
+// Put the sword where the axe was: same hand bone and grip, blade along the axe handle
+function attachSword(hero) {
+  const axe = hero.model.getObjectByName('Axe');
+  if (!axe || !swordTpl) return;
+  const holder = new THREE.Group();
+  holder.position.copy(axe.position); holder.quaternion.copy(axe.quaternion); holder.scale.copy(axe.scale);
+  axe.parent.add(holder);
+  const s = swordTpl.clone(), k = 0.27;       // sword is ~5.45 units long, axe ~1.3
+  s.scale.set(k * 2.2, k * 1.15, k * 1.8);    // chunkier and a bit longer, to match the cartoon style
+  s.rotation.x = Math.PI / 2;                 // sword points along +y, axe handle along +z
+  s.position.z = 0.4 * k * 1.15;              // grip (y ≈ -0.4) into the hand
+  holder.add(s);
 }
 // A model instance with its own skeleton, materials and animations
 const blobGeo = new THREE.CircleGeometry(0.45, 16);
@@ -320,12 +348,13 @@ function setFlash(a, v) {
   a.flashOn = v > 0;
 }
 
-// Player: Shaun with an axe, and a zombie body for zombie form
+// Player: Shaun with a sword, and a zombie body for zombie form
 const PG = new THREE.Group(); scene.add(PG);
 let P = null;
 function buildPlayer() {
   const hero = makeActor('hero', 1.9);
   hero.model.traverse(o => { if (HERO_HIDE.includes(o.name)) o.visible = false; });
+  attachSword(hero);
   const zomb = makeActor('zBasic', 1.85);
   PG.add(hero.g, zomb.g);
   P = { hero, zomb };
@@ -606,11 +635,11 @@ function updateBoss(dt) {
   } else {
     if (B.state === 'chase') {
       if (d > 3.8) { speed = 3.3; B.pos.x += dx / d * speed * dt; B.pos.z += dz / d * speed * dt; moving = true; walkAnim = 'Run'; animSpeed = 0.55; }
-      else { B.state = 'windup'; B.t = 0.9; play(B.c, 'Punch', { once: true, hold: true, force: true, speed: 0.85 }); }
+      else { B.state = 'windup'; B.t = 1.5; play(B.c, 'Punch', { once: true, hold: true, force: true, speed: 0.52 }); }
     } else if (B.state === 'windup') {
       B.t -= dt;
       if (B.t <= 0) {
-        B.state = 'recover'; B.t = 1.1;
+        B.state = 'recover'; B.t = 2.0;
         spawnRing(B.pos.x, B.pos.z, 5, 0xff4444); beep(60, 0.4, 'sawtooth', 0.14);
         if (d < 5.2) { damagePlayer(15); knockPlayer(B.pos.x, B.pos.z, 3.5); }
       }
@@ -620,7 +649,7 @@ function updateBoss(dt) {
     minionTimer -= dt;
     if (minionTimer <= 0) {
       minionTimer = 14;
-      for (let i = 0; i < 2; i++) { const a = rand(0, 6.28); spawnZombie(CAVE.x + Math.sin(a) * 20, CAVE.z + Math.cos(a) * 20, stats(3), 'rib'); }
+      for (let i = 0; i < 2; i++) { const a = rand(0, 6.28); spawnZombie(CAVE.x + Math.sin(a) * 20, CAVE.z + Math.cos(a) * 20, stats(1), 'rib'); }
       bossSay('Kom hit, mina zombies!');
     }
   }
@@ -648,14 +677,14 @@ function enterCave() {
   play(boss.c, 'No', { once: true, force: true });
   $('bossBox').style.display = 'block';
   $('bossBox').querySelector('.bar>div').style.width = '100%';
-  bossSay('Va?! Du har ju en yxa! Du lurade mig!');
+  bossSay('Va?! Du har ju ett svärd! Du lurade mig!');
   showMsg('Haha, bossen blev lurad! 😎', 3);
   requestAnimationFrame(() => { $('fade').style.transition = 'opacity .8s'; $('fade').style.opacity = 0; });
 }
 
 // ---------- Player actions ----------
 function attack() {
-  if (player.isZombie) { showMsg('Zombies har ingen yxa! Tryck ' + KQ + '.', 1.5); return; }
+  if (player.isZombie) { showMsg('Zombies har inget svärd! Tryck ' + KQ + '.', 1.5); return; }
   if (player.dying > 0) return;
   if (player.swingT < 0 && player.attackCd <= 0) {
     if (touchMode) {
@@ -994,7 +1023,7 @@ function updateHud(dt) {
   $('hpBar').firstElementChild.style.width = Math.max(0, player.hp) + '%';
   $('enBar').firstElementChild.style.width = player.energy + '%';
   $('wallsTxt').textContent = '🧱 Murar: ' + walls.length + ' / 6';
-  $('formTxt').textContent = player.isZombie ? 'Form: Zombie 🧟' : 'Form: Människa 🪓';
+  $('formTxt').textContent = player.isZombie ? 'Form: Zombie 🧟' : 'Form: Människa ⚔️';
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').innerHTML = ''; }
   if (sayTimer > 0) { sayTimer -= dt; if (sayTimer <= 0) $('say').textContent = ''; }
   hurtFx = Math.max(0, hurtFx - dt * 1.5); $('hurt').style.opacity = hurtFx;
